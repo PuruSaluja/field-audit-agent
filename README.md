@@ -1,6 +1,6 @@
 # Field Audit Intelligence (POC)
 
-An AI assistant that helps field consultants turn on-site observations into standardized, evidence-backed audit reports for franchisees. Recent low-rated Google reviews are added as customer context only. Nothing reaches the franchisee unless it cites evidence and a consultant approved it.
+An AI assistant that helps field consultants turn on-site observations into standardized, evidence-backed audit reports for franchisees. Recent negative Google reviews (low-rated, or any review with a complaint) are added as customer context only. Nothing reaches the franchisee unless it cites evidence and a consultant approved it.
 
 Example location: Wolf Creek Golf Club, 3000 Union Rd SW, Atlanta, GA 30331.
 
@@ -25,7 +25,7 @@ cp .env.example .env
 
 ```bash
 uv run streamlit run app.py       # the app (mobile-first)
-uv run evals/eval.py              # mini eval: 11 cases x 3 runs (about $0.30)
+uv run evals/eval.py              # mini eval: 12 cases x 3 runs (about $0.33)
 uv run evals/eval.py --runs 1 --case vague_floor   # one case
 ```
 
@@ -35,11 +35,11 @@ In the app, **Load sample notes** fills in a Wolf Creek visit. The flow is: setu
 
 ```
 consultant input -> evidence list (E1, E2, ...)
-                 -> [parallel] Google reviews: Places API -> filter in code (90 days, rating <= 3) -> 24 h cache
+                 -> [parallel] Google reviews: Places API -> keep the last 90 days, any rating (code) -> 24 h cache
                  -> LLM call 1, analyze: questions / draft findings / observations
                  -> consultant answers the questions (answers become new evidence)
-                 -> LLM call 2, finalize: findings, actions, deadlines, review themes, gaps
-                 -> validation in code: ids, rules, severities, deadlines, tiers
+                 -> LLM call 2, finalize: findings, actions, deadlines, negative reviews, review themes, gaps
+                 -> validation in code: ids, rules, severities, deadlines, tiers; <= 3 stars always counts as negative
                  -> consultant approves / edits / rejects each finding
                  -> franchisee PDF (+ DOCX) and a JSON audit log per run
 ```
@@ -72,7 +72,7 @@ field_audit/                all application code (an installed Python package)
     validate.py             id and rule checks, deadlines, tiers
     review.py               approve / edit / reject, recorded in the audit trail
   reviews/
-    google_places.py        Google Places client, 90-day / low-rating filter, cache, demo fallback
+    google_places.py        Google Places client, 90-day filter (any rating), cache, demo fallback
   reporting/
     report.py               franchisee report (PDF and DOCX share one set of wording)
     audit_log.py            logs/{tenant}/{location}/{run_id}.json
@@ -85,5 +85,5 @@ logs/, cache/               created at run time (gitignored)
 
 ## Notes
 
-- **Reviews.** On the live listing, Google returned 5 reviews, all 4–5 stars, so the report honestly says "0 of 5 returned reviews in last 90 days (rating <= 3)". If the API call fails, the app falls back to a saved snapshot of a live response (`fixtures/cached_reviews.json`), labeled "demo data". That file holds real reviews and reviewer names, so it is gitignored and not in this repo; without it, the app reports that no reviews could be loaded. Review linking, gaps, and customer signals are exercised in the eval with clearly synthetic test reviews.
+- **Reviews.** Google's Places API returns at most 5 reviews per place, chosen by relevance, not date. Code keeps the ones from the last 90 days at any rating; the finalize call flags which ones contain a complaint, and code always counts 3 stars or lower as negative. Only negative reviews are shown, and the report says how many reviews were returned, how many are recent, and how many are negative. In a December 2026 run, 4 of the 5 returned reviews were recent; the two 4-star ones mention no food or cold beer at the turn and warm drinks, and they link to the snack-bar finding. Reviews are cached for 24 hours per location. If the API call fails, the app falls back to a saved snapshot of a live response (`fixtures/cached_reviews.json`), labeled "demo data". That file holds real reviews and reviewer names, so it is gitignored and not in this repo; without it, the report says only that customer reviews could not be loaded, and the technical error goes to the audit log. The eval also covers review linking, gaps, and customer signals with clearly synthetic test reviews.
 - **Deploy.** Use Streamlit Community Cloud with Python 3.14 and the keys added as secrets. Otherwise, use the `Dockerfile`, passing the keys as environment variables at runtime. `.dockerignore` keeps `.env` out of the image.
