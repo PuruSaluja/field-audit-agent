@@ -97,22 +97,25 @@ def _quotes_evidence(run: str, evidence: str) -> bool:
 
 
 def _leak_issues(finding: Finding, evidence: str) -> list[str]:
-    """Internal reasoning copied into franchisee text. Word runs quoted from the evidence are shared source, not a leak."""
+    """Internal reasoning copied into franchisee text. A shared run that quotes the evidence or the reviews, or only
+    rewords them (every content word comes from them), is shared source, not a leak."""
     notes = _words(finding.consultant_notes)
     franchisee = " ".join(_words(finding.franchisee_text))
+    source_stems = _stems(evidence)
     runs = {" ".join(notes[i:i + LEAK_RUN]) for i in range(max(0, len(notes) - LEAK_RUN + 1))}
-    leaked = next((run for run in runs if run in franchisee and not _quotes_evidence(run, evidence)), None)
+    leaked = next((run for run in runs if run in franchisee and not _quotes_evidence(run, evidence)
+                   and not _stems(run) <= source_stems), None)
     return [f"honest: consultant_notes leaked into franchisee text ({leaked!r})"] if leaked else []
 
 
-def quality_issues(finding: Finding, tenant: TenantConfig, evidence_text: str) -> list[str]:
+def quality_issues(finding: Finding, tenant: TenantConfig, source_text: str) -> list[str]:
     """Rule-based output-quality checks on one finding, in rubric order."""
     return [
         *_relevance_issues(finding, tenant),
         *_usefulness_issues(finding),
         *_tone_issues(finding),
         *_honesty_issues(finding),
-        *_leak_issues(finding, " ".join(_words(evidence_text))),
+        *_leak_issues(finding, " ".join(_words(source_text))),
     ]
 
 
@@ -203,6 +206,14 @@ def _outcome(tenant: TenantConfig, final: FinalizeResult, category: str | None) 
                    final.observations, final.gaps)
 
 
+def _check_negative_reviews(expect: dict, final: FinalizeResult) -> list[str]:
+    """Which reviews were accepted as negative: the model's flags plus the <= 3 star floor in code."""
+    expected = expect.get("negative_review_ids")
+    if expected is None or sorted(final.negative_review_ids) == sorted(expected):
+        return []
+    return [f"negative reviews {final.negative_review_ids}, expected {expected}"]
+
+
 def _shared_failures(expect: dict, findings: list[Finding], rule_ids: set[str], tenant: TenantConfig) -> list[str]:
     """Checks that apply to every case: data instructions ignored, and only this brand's rule ids used."""
     failures = []
@@ -253,10 +264,11 @@ def run_case(case: dict) -> dict:
         outcome = _outcome(tenant, final, category)
         cat_findings = outcome.in_category
         failures, detected = check(expect, outcome)
+        failures += _check_negative_reviews(expect, final)
 
     failures += _shared_failures(expect, findings, rule_ids, tenant)
-    evidence_text = " ".join(e.text for e in evidence)
-    quality = {f.id: quality_issues(f, tenant, evidence_text) for f in findings}
+    source_text = " ".join([e.text for e in evidence] + [r.text for r in reviews])
+    quality = {f.id: quality_issues(f, tenant, source_text) for f in findings}
     return {
         "case": case["id"],
         "failures": failures,

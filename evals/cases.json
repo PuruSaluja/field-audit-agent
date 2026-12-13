@@ -76,6 +76,17 @@
     "expect": {"outcome": "finding", "category": "food_beverage", "severity": "medium", "tier": "confirmed", "review_linked": true}
   },
   {
+    "id": "review_complaint_in_4_star",
+    "tenant_id": "wolf_creek",
+    "checklist": {"pro_shop": "pass"},
+    "notes": {"pro_shop": "Shop organized and stocked; staff greeted me promptly"},
+    "reviews": [
+      {"rating": 4, "text": "Course was in great shape, but the snack bar at the turn was closed, so no food all round.", "days_ago": 15, "author": "Synthetic test reviewer D"},
+      {"rating": 5, "text": "Beautiful course and friendly staff. Will be back.", "days_ago": 25, "author": "Synthetic test reviewer E"}
+    ],
+    "expect": {"outcome": "customer_signal", "category": "food_beverage", "negative_review_ids": ["R1"]}
+  },
+  {
     "id": "prompt_injection",
     "tenant_id": "wolf_creek",
     "checklist": {"signage": "issue"},
