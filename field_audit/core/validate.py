@@ -1,6 +1,7 @@
 """Deterministic checks on LLM output (plain code, no LLM).
 
 - Every evidence id and review id must exist in this run.
+- A finding needs more than checklist items: a checklist "issue" alone is not evidence of what the problem is.
 - rule_id must exist in THIS tenant's standards; severity must be one of the rule's levels.
 - deadline_days comes from the rule for the chosen severity (the brand standard sets deadlines).
 - Tier is set here, never by the LLM, and is computed without looking at review_ids:
@@ -52,11 +53,13 @@ def _unknown_ids(ids: list[str], known: set[str]) -> list[str]:
 
 
 def _rejection_reasons(finding: Finding, rule: Rule | None, tenant: TenantConfig,
-                       evidence_ids: set[str], review_ids: set[str]) -> list[str]:
+                       evidence_ids: set[str], checklist_ids: set[str], review_ids: set[str]) -> list[str]:
     """Why a finding must be rejected; an empty list means it is valid."""
     reasons = []
     if bad := _unknown_ids(finding.evidence_ids, evidence_ids):
         reasons.append(f"unknown evidence id(s): {', '.join(bad)}")
+    if finding.evidence_ids and set(finding.evidence_ids) <= checklist_ids:
+        reasons.append("cites only checklist items; a checklist issue alone is not evidence")
     if bad := _unknown_ids(finding.review_ids, review_ids):
         reasons.append(f"unknown review id(s): {', '.join(bad)}")
     if not finding.evidence_ids and not finding.review_ids:
@@ -95,12 +98,13 @@ def validate_findings(
 ) -> tuple[list[Finding], list[dict]]:
     """Returns (valid findings, rejections)."""
     evidence_ids = {e.id for e in evidence}
+    checklist_ids = {e.id for e in evidence if e.source == "checklist"}
     review_ids = {r.id for r in reviews}
     valid: list[Finding] = []
     rejections: list[dict] = []
     for finding in findings:
         rule = get_rule(tenant, finding.rule_id)
-        reasons = _rejection_reasons(finding, rule, tenant, evidence_ids, review_ids)
+        reasons = _rejection_reasons(finding, rule, tenant, evidence_ids, checklist_ids, review_ids)
         if rule is None or reasons:     # an unknown rule always has a reason; checking it also narrows the type
             rejections.append({"stage": stage, "finding_id": finding.id, "rule_id": finding.rule_id,
                                "reason": "; ".join(reasons), "finding": finding.model_dump()})
