@@ -7,7 +7,7 @@
 Consultants read vague standards differently, write-ups are slow, franchisees get unclear action plans, and public feedback is ignored. This POC turns rough on-site notes into a standardized report where each finding ties to evidence and a brand rule, with severity, action, and deadline; Google reviews add context only. Design rule: **nothing reaches the franchisee unless it traces to evidence and a consultant approved it.**
 
 ## 2. Interaction model: same evidence, two audiences, tiered confidence
-The consultant is the user in the moment, on a phone during the visit: they capture checklist answers, notes, and photo descriptions, and the agent asks a short clarifying question about anything vague while they can still look again. Findings arrive grouped by tier (**needs judgment**, **confirmed**, **customer signal**), and each must be approved, edited, or rejected before export. The franchisee sees only the approved report, with an evidence appendix.
+The consultant is the user in the moment, on a phone during the visit: they capture checklist answers, notes, and photo descriptions, and the agent asks a short clarifying question about anything vague while they can still look again. Findings arrive grouped by tier (**needs judgment**, **confirmed**, **customer signal**), and each must be approved, edited, or rejected before export. The franchisee sees only the approved report, with an evidence appendix. **Why this model:** a pure chat is slow on site and lets each consultant phrase things differently, which undermines standardization; a pure form can't handle vague notes. So the form keeps input standardized, the AI asks only when a note is too vague to judge, and the tiered review puts human attention where the risk is highest.
 
 ## 3. Key questions
 1. **Primary user:** the consultant, on site; the franchisee reads the approved output.
@@ -36,8 +36,9 @@ The consultant is the user in the moment, on a phone during the visit: they capt
 Claude Code wrote the code, prompts, and eval and ran the tests; each step is logged in docs/DEV_LOG.md in the repo above. Human judgment set the rules and tier policy, chose not to invent reviews for a real business, and reviewed every eval failure. It also caught the plan's forced tool use (rejected by this model) and a Dockerfile that would have shipped the API keys.
 
 ## 6. Next steps before a real location
-- **Hybrid interaction and images:** a chat mode beside the checklist for free-form notes and "why this severity?" questions; real photos via vision, always confirmed by the consultant.
-- **Model routing:** Claude Haiku 5.5 for simple first passes, Sonnet for final findings, only where evals hold.
-- **Scale:** first 1 → N locations of one brand, where shared standards make prompt caching (the provider-side KV cache) pay off more per visit; then other brands and industries with the same agent and different standards, 1 tenant = 1 brand, isolated by row-level security or a database per brand, with no cross-brand data sharing.
-- **More customer signal:** Yelp and Reddit next to Google, within their API terms, still context only.
-- **Before going live:** per-brand evals in CI, login and saved audits, a franchisee dispute flow, injection hardening and monitoring.
+In priority order:
+1. **Before going live (trust first):** per-brand evals in CI, login and saved audits, a franchisee dispute flow, injection hardening and monitoring.
+2. **Scale:** first 1 → N locations of one brand, where shared standards make prompt caching (the provider-side KV cache) pay off more per visit; then other brands and industries with the same agent and different standards, 1 tenant = 1 brand, isolated by row-level security or a database per brand, with no cross-brand data sharing.
+3. **Hybrid interaction and images:** a chat mode beside the checklist for free-form notes and "why this severity?" questions; real photos via vision, always confirmed by the consultant.
+4. **Model routing:** Claude Haiku 5.5 for simple first passes, Sonnet for final findings, only where evals hold.
+5. **More customer signal:** Yelp and Reddit next to Google, within their API terms, still context only.
