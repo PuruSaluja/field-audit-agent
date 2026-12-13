@@ -62,6 +62,13 @@ def _finding_item(finding: Finding, tenant: TenantConfig, visit_date: date) -> d
     }
 
 
+def _review_disclaimer(run: AuditRun) -> str:
+    """When reviews could not be loaded, only the neutral sentence: technical errors never reach the franchisee."""
+    if run.reviews_source == "unavailable":
+        return run.review_sample
+    return f"Based on {run.review_sample}. Customer context, not audit findings."
+
+
 def report_data(run: AuditRun, tenant: TenantConfig) -> dict:
     """Everything the franchisee sees, in report order."""
     location = get_location(tenant, run.location_id)
@@ -82,7 +89,7 @@ def report_data(run: AuditRun, tenant: TenantConfig) -> dict:
         "findings": findings,
         "observations": [o.text for o in result.observations],
         "customer_context": {
-            "disclaimer": f"Based on {run.review_sample}. Customer context, not audit findings.",
+            "disclaimer": _review_disclaimer(run),
             "source_label": SOURCE_LABELS[run.reviews_source],
             "themes": result.review_themes,
             "gaps": result.gaps,

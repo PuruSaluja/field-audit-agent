@@ -1,14 +1,19 @@
-"""Google Places API (New): resolve place, fetch reviews, filter in code, cache per location."""
+"""Google Places API (New): resolve place, fetch reviews, filter in code, cache per location.
+
+Reviews are optional context, so this module never breaks an audit: any failure falls back to the saved
+snapshot, or to no reviews, and the error is recorded in the run's metrics (and so in the audit log).
+"""
 
 import json
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
 from field_audit.core.schemas import Location, Review, ReviewsSource, TenantConfig
-from field_audit.metrics import Metrics
+from field_audit.metrics import Metrics, error_text
 from field_audit.settings import CACHE_DIR, FIXTURES_DIR
 
 FIXTURE_PATH = FIXTURES_DIR / "cached_reviews.json"
@@ -17,6 +22,7 @@ CACHE_TTL = timedelta(hours=24)
 WINDOW = timedelta(days=90)
 MAX_RATING = 3
 TIMEOUT = 15.0
+UNAVAILABLE = "Customer reviews could not be loaded for this report."   # the technical error goes to the metrics
 
 SOURCE_LABELS: dict[str, str] = {
     "live": "Live Google reviews",
@@ -38,6 +44,26 @@ def _cache_dir(tenant_id: str, location_id: str) -> Path:
     return path
 
 
+def _read_json(path: Path) -> dict | None:
+    """The file's JSON object, or None if the file is missing or unreadable (a broken cache counts as no cache)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_json(path: Path, data: dict) -> None:
+    """Writes a temp file, then swaps it in, so a reader never sees a half-written file.
+    Best effort: the cache only saves time, so a failed write is ignored."""
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
 def _api_key() -> str:
     key = os.getenv("GOOGLE_PLACES_API_KEY")
     if not key:
@@ -45,13 +71,18 @@ def _api_key() -> str:
     return key
 
 
+def _check_status(response: httpx.Response, request: str) -> None:
+    if response.status_code != 200:
+        raise PlacesError(f"{request} failed ({response.status_code}): {response.text[:300]}")
+
+
 def resolve_place_id(tenant: TenantConfig, location: Location, metrics: Metrics) -> str:
     """Text Search once, then reuse the saved place_id from the location cache."""
     if location.place_id:
         return location.place_id
     place_file = _cache_dir(tenant.tenant_id, location.location_id) / "place.json"
-    if place_file.exists():
-        return json.loads(place_file.read_text(encoding="utf-8"))["place_id"]
+    if saved := (_read_json(place_file) or {}).get("place_id"):
+        return saved
 
     query = f"{location.name}, {location.address}"
     with metrics.track("places", "text_search", cache_hit=False):
@@ -64,21 +95,17 @@ def resolve_place_id(tenant: TenantConfig, location: Location, metrics: Metrics)
             json={"textQuery": query},
             timeout=TIMEOUT,
         )
-    if response.status_code != 200:
-        raise PlacesError(f"Text Search failed ({response.status_code}): {response.text[:300]}")
-    places = response.json().get("places", [])
-    if not places:
-        raise PlacesError(f"No Google listing found for {query!r}")
+        _check_status(response, "Text Search")
+        places = response.json().get("places", [])
+        if not places:
+            raise PlacesError(f"No Google listing found for {query!r}")
     place = places[0]
-    place_file.write_text(
-        json.dumps({
-            "place_id": place["id"],
-            "display_name": place.get("displayName", {}).get("text"),
-            "formatted_address": place.get("formattedAddress"),
-            "resolved_at": datetime.now(timezone.utc).isoformat(),
-        }, indent=2),
-        encoding="utf-8",
-    )
+    _write_json(place_file, {
+        "place_id": place["id"],
+        "display_name": place.get("displayName", {}).get("text"),
+        "formatted_address": place.get("formattedAddress"),
+        "resolved_at": datetime.now(timezone.utc).isoformat(),
+    })
     return place["id"]
 
 
@@ -92,9 +119,8 @@ def fetch_place_details(place_id: str, metrics: Metrics) -> dict:
             },
             timeout=TIMEOUT,
         )
-    if response.status_code != 200:
-        raise PlacesError(f"Place Details failed ({response.status_code}): {response.text[:300]}")
-    return response.json()
+        _check_status(response, "Place Details")
+        return response.json()
 
 
 def _is_recent_and_low(item: dict, as_of: datetime) -> bool:
@@ -128,37 +154,32 @@ def sample_text(kept: int, total: int) -> str:
     return text
 
 
-def _reviews_and_sample(details: dict, as_of: datetime) -> tuple[list[Review], str]:
-    reviews, total = filter_reviews(details, as_of)
-    return reviews, sample_text(len(reviews), total)
-
-
 def _fresh_cache(cache_file: Path, now: datetime) -> dict | None:
-    """The cached Places response if it is less than 24 hours old."""
-    if not cache_file.exists():
+    """The cached Places response if it is readable and less than 24 hours old."""
+    cached = _read_json(cache_file)
+    if cached is None:
         return None
-    cached = json.loads(cache_file.read_text(encoding="utf-8"))
-    return cached if now - datetime.fromisoformat(cached["fetched_at"]) < CACHE_TTL else None
-
-
-def _load_fixture(location_id: str) -> dict | None:
-    if not FIXTURE_PATH.exists():
+    try:
+        fetched_at = datetime.fromisoformat(cached["fetched_at"])
+    except (KeyError, TypeError, ValueError):     # written in another shape: treat as no cache
         return None
-    return json.loads(FIXTURE_PATH.read_text(encoding="utf-8")).get(location_id)
+    return cached if now - fetched_at < CACHE_TTL else None
 
 
-def _from_fixture(location: Location, error: Exception) -> ReviewsResult:
+def _from_fixture(location: Location) -> ReviewsResult:
     """Fallback when the API fails: the saved snapshot, filtered relative to when it was captured."""
-    fixture = _load_fixture(location.location_id)
-    if fixture is None:
-        return [], f"Reviews could not be loaded ({error}); none are shown", "unavailable"
-    fetched_at = datetime.fromisoformat(fixture["fetched_at"])
-    reviews, sample = _reviews_and_sample(fixture["response"], fetched_at)
-    return reviews, f"{sample} (demo data captured {fetched_at.date().isoformat()})", "demo_fixture"
+    try:
+        fixture = _read_json(FIXTURE_PATH)[location.location_id]
+        fetched_at = datetime.fromisoformat(fixture["fetched_at"])
+        reviews, total = filter_reviews(fixture["response"], fetched_at)
+    except (KeyError, TypeError, ValueError, AttributeError):    # no snapshot for this location, or a broken one
+        return [], UNAVAILABLE, "unavailable"
+    sample = f"{sample_text(len(reviews), total)} (demo data captured {fetched_at.date().isoformat()})"
+    return reviews, sample, "demo_fixture"
 
 
-def get_negative_reviews(tenant: TenantConfig, location: Location, metrics: Metrics) -> ReviewsResult:
-    """Returns (reviews, sample-size text, source). Source is live / cache / demo_fixture / unavailable."""
+def _fetch(tenant: TenantConfig, location: Location, metrics: Metrics) -> ReviewsResult:
+    """The 24-hour cache if fresh, else a live call (cached only if it could be read). Raises on failure."""
     cache_file = _cache_dir(tenant.tenant_id, location.location_id) / "reviews.json"
     now = datetime.now(timezone.utc)
 
@@ -167,14 +188,19 @@ def get_negative_reviews(tenant: TenantConfig, location: Location, metrics: Metr
             reviews, total = filter_reviews(cached["response"], datetime.fromisoformat(cached["fetched_at"]))
         return reviews, sample_text(len(reviews), total), "cache"
 
+    place_id = resolve_place_id(tenant, location, metrics)
+    details = fetch_place_details(place_id, metrics)
+    reviews, total = filter_reviews(details, now)
+    _write_json(cache_file, {"fetched_at": now.isoformat(), "place_id": place_id, "response": details})
+    return reviews, sample_text(len(reviews), total), "live"
+
+
+def get_negative_reviews(tenant: TenantConfig, location: Location, metrics: Metrics) -> ReviewsResult:
+    """Returns (reviews, sample-size text, source). Source is live / cache / demo_fixture / unavailable.
+    Never raises: on any failure it falls back to the saved snapshot, else to no reviews."""
     try:
-        place_id = resolve_place_id(tenant, location, metrics)
-        details = fetch_place_details(place_id, metrics)
-    except (PlacesError, httpx.HTTPError) as exc:
-        return _from_fixture(location, exc)
-    cache_file.write_text(
-        json.dumps({"fetched_at": now.isoformat(), "place_id": place_id, "response": details}, indent=2),
-        encoding="utf-8",
-    )
-    reviews, sample = _reviews_and_sample(details, now)
-    return reviews, sample, "live"
+        return _fetch(tenant, location, metrics)
+    except Exception as exc:    # reviews are optional context: a failure here must never break the audit
+        result = _from_fixture(location)
+        metrics.record("reviews", "fallback", error=error_text(exc), source=result[2])
+        return result

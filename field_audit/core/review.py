@@ -18,7 +18,9 @@ def _record(run: AuditRun, finding_id: str, **fields) -> dict:
 
 
 def decide_finding(run: AuditRun, finding_id: str, decision: str) -> None:
-    """Approve or reject a finding."""
+    """Approve or reject a finding. Repeating the current decision (a double tap) records nothing."""
+    if any(f.id == finding_id and f.status == decision for f in run.result.findings):
+        return
     run.result.findings = [f.model_copy(update={"status": decision}) if f.id == finding_id else f
                            for f in run.result.findings]
     run.approvals.append(_record(run, finding_id, decision=decision))

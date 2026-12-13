@@ -37,6 +37,10 @@ def llm_records(records: list[dict]) -> list[dict]:
     return [r for r in records if r["kind"] == "llm" and "usage" in r]
 
 
+def error_text(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"[:300]
+
+
 class Metrics:
     def __init__(self) -> None:
         self.records: list[dict] = []
@@ -49,7 +53,7 @@ class Metrics:
         try:
             yield record
         except Exception as exc:
-            record["error"] = f"{type(exc).__name__}: {exc}"[:300]
+            record["error"] = error_text(exc)
             raise
         finally:
             record["latency_ms"] = round((time.perf_counter() - start) * 1000)
@@ -57,6 +61,10 @@ class Metrics:
                 cost = llm_cost(record.get("model", ""), record["usage"])
                 record["cost_usd"] = round(cost, 6) if cost is not None else None
             self.records.append(record)
+
+    def record(self, kind: str, name: str, **fields) -> None:
+        """An untimed event, e.g. why the reviews step fell back to the snapshot."""
+        self.records.append({"kind": kind, "name": name, **fields})
 
     def summary(self) -> dict:
         llm = llm_records(self.records)

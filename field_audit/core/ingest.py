@@ -39,9 +39,10 @@ def build_evidence(
 
 
 def add_answers(evidence: list[Evidence], questions: list[Question], answers: dict[str, str]) -> list[Evidence]:
-    """Appends each non-empty consultant answer as new evidence, e.g. E7 "Answer to Q1: ..."."""
-    by_id = {e.id: e for e in evidence}
-    result = list(evidence)
+    """Adds each non-empty consultant answer as new evidence, e.g. E7 "Answer to Q1: ...".
+    Answers from an earlier attempt are replaced, not added again, so a retry after a failed call is safe."""
+    result = [e for e in evidence if e.source != "consultant_answer"]
+    by_id = {e.id: e for e in result}
     for question in questions:
         answer = answer_for(answers, question.id)
         if not answer:
