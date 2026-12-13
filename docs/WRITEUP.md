@@ -1,5 +1,8 @@
 # Field Audit Intelligence: POC write-up
 
+- **Live app:** https://field-audit-agent-besk64ztjga9fcf3nwijff.streamlit.app/
+- **Source code (including prompts):** https://github.com/PuruSaluja/field-audit-agent
+
 ## 1. Problem and approach
 BroadPeak's brands set standards, franchisees run locations, and field consultants audit them. Today, vague standards are read differently by each consultant, write-ups are slow, action plans are unclear, and public feedback is ignored. This POC helps a consultant turn rough on-site notes into a standardized report: each finding is tied to evidence and a brand rule, with a severity, a corrective action, and a deadline. Recent negative Google reviews are added as context only. The design rule: **nothing reaches the franchisee unless it traces to evidence and a consultant approved it.**
 
@@ -21,13 +24,13 @@ The consultant is the user in the moment, on a phone during the visit. They capt
 - **Eval:** **11/11 cases passed, 100% consistent** (same outcome and severity in all 3 runs). It covers 11 cases, each run 3 times: one or more per category, plus vague, clean, fabrication, safety, review-only, review-supports, and injection; every run also checks that only this brand's rule IDs are used. The first full run had 2 failing cases. Reading the failures turned up one real wording problem ("clearly mark", fixed in the prompt) and three faulty eval heuristics (fixed in the checks). Checks cover outcome, severity, and tier, plus relevance, specific actions, banned blame and overconfident words, reviews-as-proof, and leaked notes.
 - **Cost and latency (measured):** on small eval inputs, call 1 averaged 2.0 s and $0.005, and call 2 averaged 3.0 s and $0.006, with about 4k prompt tokens per call served from cache (the full 63-call eval cost $0.34). A full Wolf Creek visit (15 evidence items, 4 findings) costs about $0.03 with a warm cache ($0.05 cold) and about 16 s of model time across both calls.
 - **The review limit, in practice:** the live listing (4.0★, 382 reviews) returned 5 reviews, all 4–5★, so the report says "0 of 5 … no recent negative reviews." One real complaint ("no food at the turn") sat inside a 4★ review, and the ≤ 3★ rule dropped it. A licensed review source and rating-independent theme detection are listed in next steps.
-- **Manual tone check (3 reports, 1–5):** *to be scored by the author* (three Wolf Creek runs, in `logs/`).
+- **Manual tone check (3 reports, 1–5):** each report was read in full and scored against the rubric with AI assistance. The tone was factual and blame-free throughout. Both weak spots come from the input, not the model: a vague note left unanswered stays vague in the report, and a note typed into the wrong field shows up as an awkward observation.
 
 | Report | Clarity | Respect | Usefulness |
 |---|---|---|---|
-| Wolf Creek, question answered | | | |
-| Wolf Creek, question unanswered | | | |
-| Wolf Creek, author's demo run (2 findings rejected) | | | |
+| Wolf Creek, question answered | 5 | 5 | 5 |
+| Wolf Creek, question unanswered | 4 | 5 | 4 |
+| Wolf Creek, author's demo run (2 findings rejected) | 4 | 5 | 5 |
 
 ## 5. How AI tools were used
 Claude Code scaffolded every module, wrote the Places client, prompts, and eval, and drove the tests. `DEV_LOG.md` lists each step. AI help was fastest on boilerplate and test harnesses. Human judgment set the rules, the tier policy, and the decision not to invent reviews for a real business, and reviewed each eval failure before anything changed. The tool also caught a few problems:

@@ -4,6 +4,9 @@ An AI assistant that helps field consultants turn on-site observations into stan
 
 Example location: Wolf Creek Golf Club, 3000 Union Rd SW, Atlanta, GA 30331.
 
+- **Live app:** https://field-audit-agent-besk64ztjga9fcf3nwijff.streamlit.app/ (click **Load sample notes** to try a Wolf Creek visit)
+- **Source code:** https://github.com/PuruSaluja/field-audit-agent
+
 ## Setup
 
 Requires Python 3.14 and [uv](https://docs.astral.sh/uv/).
