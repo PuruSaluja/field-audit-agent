@@ -16,11 +16,11 @@ from field_audit.core.ingest import add_answers, build_evidence
 from field_audit.core.review import decide_finding, edit_finding
 from field_audit.core.schemas import AnalyzeResult, AuditRun, Evidence, Finding, Location, Review, Rule, Severity, TenantConfig
 from field_audit.core.tenants import category_name, find_rule, get_location, list_tenants, load_tenant
-from field_audit.core.validate import validate_analyze, validate_finalize
+from field_audit.core.validate import negative_reviews, validate_analyze, validate_finalize
 from field_audit.metrics import Metrics
 from field_audit.reporting.audit_log import log_path, new_run_id, write_run
-from field_audit.reporting.report import build_docx, build_pdf, days_label, report_data, source_label
-from field_audit.reviews.google_places import SOURCE_LABELS, ReviewsResult, get_negative_reviews
+from field_audit.reporting.report import build_docx, build_pdf, days_label, report_data, review_summary, source_label
+from field_audit.reviews.google_places import SOURCE_LABELS, ReviewsResult, get_recent_reviews
 from field_audit.settings import FIXTURES_DIR, MODEL, ROOT
 
 SAMPLE_NOTES = FIXTURES_DIR / "wolf_creek_notes.json"
@@ -155,7 +155,7 @@ def _analyze_with_reviews(config: TenantConfig, location: Location, evidence: li
     """Call 1 while the reviews load in parallel. Returns None (and sets the error) if the call fails."""
     stream_box = st.empty()
     with ThreadPoolExecutor(max_workers=1) as pool:
-        reviews_future = pool.submit(get_negative_reviews, config, location, metrics)
+        reviews_future = pool.submit(get_recent_reviews, config, location, metrics)
         # If the reviews are already loaded, call 1 sees them; otherwise they go to call 2.
         early_reviews, early_sample = reviews_future.result()[:2] if reviews_future.done() else (None, "")
         try:
@@ -350,14 +350,14 @@ def render_finding(f: Finding, config: TenantConfig, evidence: dict[str, Evidenc
 def _render_reviews_panel(r: AuditRun) -> None:
     with st.container(border=True):
         st.subheader("Customer reviews", anchor=False)
-        st.caption(f"{SOURCE_LABELS[r.reviews_source]} · {r.review_sample}")
+        st.caption(f"{SOURCE_LABELS[r.reviews_source]} · {review_summary(r)}")
         if r.reviews_source == "demo_fixture":
             st.warning("Demo data: these reviews were not fetched live.", icon=":material/info:")
         for theme in r.result.review_themes:
             st.markdown(f"- Theme: {theme}")
         for gap in r.result.gaps:
             st.markdown(f"- Gap: {gap}")
-        for rv in r.reviews:
+        for rv in negative_reviews(r):
             st.markdown(f"- **{rv.id}** {rv.rating}/5 · {rv.publish_time.date()} · {rv.author}: {rv.text}")
 
 
@@ -366,7 +366,8 @@ def _render_rejections(r: AuditRun) -> None:
         if not r.rejections:
             st.caption("No model output was rejected by validation in this run.")
         for rej in r.rejections:
-            subject = rej.get("finding_id") or rej.get("question_id") or "observation"
+            subject = next((rej[k] for k in ("finding_id", "question_id", "review_id", "subject") if k in rej),
+                           "observation")
             st.markdown(f"- {subject} ({rej['stage']}): {rej['reason']}")
 
 

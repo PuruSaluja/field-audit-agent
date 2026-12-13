@@ -8,13 +8,17 @@
     confirmed       = consultant evidence + ai_can_decide + severity not high + no open question on that evidence
     needs_judgment  = everything else
 - Review-only items are capped at "low" severity: reviews can never raise severity.
+- Negative reviews: the ones the model flags (a complaint at any rating) plus every review rated 3 stars or lower.
+  Findings may cite only negative reviews, and review themes and gaps need at least one.
 Invalid findings are rejected with a reason and kept for the audit log.
 """
 
 from field_audit.core.ingest import answer_for
-from field_audit.core.schemas import (AnalyzeResult, Evidence, FinalizeResult, Finding, Observation, Question, Review,
-                                      Rule, Severity, TenantConfig, Tier)
+from field_audit.core.schemas import (AnalyzeResult, AuditRun, Evidence, FinalizeResult, Finding, Observation, Question,
+                                      Review, Rule, Severity, TenantConfig, Tier)
 from field_audit.core.tenants import get_rule
+
+LOW_RATING = 3      # a review rated this or lower always counts as negative, whatever the model says
 
 
 def assign_tier(finding: Finding, rule: Rule, open_evidence_ids: set[str]) -> Tier:
@@ -30,6 +34,12 @@ def split_signals(findings: list[Finding]) -> tuple[list[Finding], list[Finding]
     audit = [f for f in findings if f.tier != "customer_signal"]
     signals = [f for f in findings if f.tier == "customer_signal"]
     return audit, signals
+
+
+def negative_reviews(run: AuditRun) -> list[Review]:
+    """The reviews shown to people (app and report): those accepted as negative. The audit log keeps them all."""
+    ids = set(run.result.negative_review_ids) if run.result else set()
+    return [r for r in run.reviews if r.id in ids]
 
 
 def unanswered_evidence_ids(questions: list[Question], answers: dict[str, str]) -> set[str]:
@@ -133,15 +143,50 @@ def validate_analyze(result: AnalyzeResult, *, tenant: TenantConfig, evidence: l
     return validated, question_rejections + finding_rejections + observation_rejections
 
 
+def negative_review_ids(flagged: list[str], reviews: list[Review]) -> tuple[list[str], list[dict]]:
+    """The model's flags (complaints at any rating) plus every review rated LOW_RATING or lower. Unknown ids are
+    dropped and logged."""
+    known = {r.id for r in reviews}
+    rejections = [{"stage": "finalize", "review_id": rid, "reason": f"unknown review id flagged as negative: {rid}"}
+                  for rid in flagged if rid not in known]
+    return [r.id for r in reviews if r.id in flagged or r.rating <= LOW_RATING], rejections
+
+
+def _drop_non_negative_reviews(findings: list[Finding], reviews: list[Review],
+                               negative: list[str]) -> tuple[list[Finding], list[dict]]:
+    """Findings may cite only negative reviews: a real review without negative feedback is removed from the finding
+    (and logged). Unknown ids are left in place, so validate_findings rejects the finding."""
+    non_negative = {r.id for r in reviews} - set(negative)
+    rejections = [{"stage": "finalize", "finding_id": f.id,
+                   "reason": f"review(s) without negative feedback removed from the finding: {', '.join(removed)}"}
+                  for f in findings if (removed := [rid for rid in f.review_ids if rid in non_negative])]
+    cleaned = [f.model_copy(update={"review_ids": [rid for rid in f.review_ids if rid not in non_negative]})
+               for f in findings]
+    return cleaned, rejections
+
+
+def _review_context(result: FinalizeResult, negative: list[str]) -> tuple[list[str], list[str], list[dict]]:
+    """Review themes and gaps need at least one negative review; otherwise they are dropped (and logged)."""
+    if negative or not (result.review_themes or result.gaps):
+        return result.review_themes, result.gaps, []
+    rejection = {"stage": "finalize", "subject": "review themes and gaps",
+                 "reason": "no negative reviews to base them on", "dropped": result.review_themes + result.gaps}
+    return [], [], [rejection]
+
+
 def validate_finalize(result: FinalizeResult, *, tenant: TenantConfig, evidence: list[Evidence], reviews: list[Review],
                       questions: list[Question], answers: dict[str, str]) -> tuple[FinalizeResult, list[dict]]:
     open_ids = unanswered_evidence_ids(questions, answers)
-    findings, finding_rejections = validate_findings(result.findings, tenant=tenant, evidence=evidence,
+    negative, negative_rejections = negative_review_ids(result.negative_review_ids, reviews)
+    cited, review_rejections = _drop_non_negative_reviews(result.findings, reviews, negative)
+    findings, finding_rejections = validate_findings(cited, tenant=tenant, evidence=evidence,
                                                      reviews=reviews, stage="finalize", open_evidence_ids=open_ids)
     observations, observation_rejections = validate_observations(result.observations, evidence, "finalize")
-    validated = FinalizeResult(findings=findings, observations=observations,
-                               review_themes=result.review_themes, gaps=result.gaps)
-    return validated, finding_rejections + observation_rejections
+    themes, gaps, context_rejections = _review_context(result, negative)
+    validated = FinalizeResult(findings=findings, observations=observations, review_themes=themes, gaps=gaps,
+                               negative_review_ids=negative)
+    rejections = negative_rejections + review_rejections + finding_rejections + observation_rejections
+    return validated, rejections + context_rejections
 
 
 def apply_severity_edit(finding: Finding, new_severity: Severity, tenant: TenantConfig,

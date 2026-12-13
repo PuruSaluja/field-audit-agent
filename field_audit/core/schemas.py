@@ -100,6 +100,9 @@ class FinalizeResult(BaseModel):
     observations: list[Observation]
     review_themes: list[str]
     gaps: list[str]              # customers mention it, audit didn't cover it
+    negative_review_ids: list[str] = Field(
+        description="Ids of reviews that contain a complaint or negative feedback, at any star rating."
+    )
 
 
 class AuditRun(BaseModel):
@@ -110,8 +113,8 @@ class AuditRun(BaseModel):
     created_at: datetime
     inputs: dict = Field(default_factory=dict)          # raw checklist / notes / photo descriptions
     evidence: list[Evidence] = Field(default_factory=list)
-    reviews: list[Review] = Field(default_factory=list)
-    review_sample: str = ""      # "2 of 5 returned reviews in last 90 days (rating <= 3)"
+    reviews: list[Review] = Field(default_factory=list)  # every review from the last 90 days, any rating
+    review_sample: str = ""      # "Google returns at most 5 reviews ... 2 of the 5 returned are from the last 90 days."
     reviews_source: ReviewsSource = "unavailable"
     analyze_result: AnalyzeResult | None = None
     answers: dict[str, str] = Field(default_factory=dict)  # question id -> consultant answer

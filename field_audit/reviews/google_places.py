@@ -1,4 +1,8 @@
-"""Google Places API (New): resolve place, fetch reviews, filter in code, cache per location.
+"""Google Places API (New): resolve place, fetch reviews, keep the last 90 days in code, cache per location.
+
+Google returns at most 5 reviews per place, sorted by relevance, with no newest-first option. Every review from
+the last 90 days is kept, whatever its rating; which ones are negative is decided after the finalize call (the
+model flags complaints at any rating, and code always counts 3 stars or lower; see core/validate.py).
 
 Reviews are optional context, so this module never breaks an audit: any failure falls back to the saved
 snapshot, or to no reviews, and the error is recorded in the run's metrics (and so in the audit log).
@@ -20,8 +24,9 @@ FIXTURE_PATH = FIXTURES_DIR / "cached_reviews.json"
 PLACES_BASE = "https://places.googleapis.com/v1"
 CACHE_TTL = timedelta(hours=24)
 WINDOW = timedelta(days=90)
-MAX_RATING = 3
+MAX_REVIEWS = 5     # Places API (New): "A maximum of 5 reviews can be returned", "sorted by relevance"
 TIMEOUT = 15.0
+LIMIT_NOTE = f"Google returns at most {MAX_REVIEWS} reviews per place, chosen by relevance, not date."
 UNAVAILABLE = "Customer reviews could not be loaded for this report."   # the technical error goes to the metrics
 
 SOURCE_LABELS: dict[str, str] = {
@@ -31,7 +36,7 @@ SOURCE_LABELS: dict[str, str] = {
     "unavailable": "No reviews available",
 }
 
-ReviewsResult = tuple[list[Review], str, ReviewsSource]   # (reviews, sample-size text, source)
+ReviewsResult = tuple[list[Review], str, ReviewsSource]   # (recent reviews, sample sentence, source)
 
 
 class PlacesError(RuntimeError):
@@ -123,11 +128,11 @@ def fetch_place_details(place_id: str, metrics: Metrics) -> dict:
         return response.json()
 
 
-def _is_recent_and_low(item: dict, as_of: datetime) -> bool:
+def _is_recent(item: dict, as_of: datetime) -> bool:
     if not item.get("publishTime") or item.get("rating") is None:
         return False
     published = datetime.fromisoformat(item["publishTime"])
-    return item["rating"] <= MAX_RATING and as_of - WINDOW <= published <= as_of + timedelta(days=1)
+    return as_of - WINDOW <= published <= as_of + timedelta(days=1)
 
 
 def _to_review(review_id: str, item: dict) -> Review:
@@ -141,17 +146,22 @@ def _to_review(review_id: str, item: dict) -> Review:
 
 
 def filter_reviews(details: dict, as_of: datetime) -> tuple[list[Review], int]:
-    """Keeps reviews published in the 90 days before `as_of` with rating <= 3. Done in code, not by the LLM."""
+    """Keeps reviews published in the 90 days before `as_of`, at any rating. Done in code, not by the LLM.
+    Returns (recent reviews, number of reviews Google returned)."""
     raw = details.get("reviews") or []
-    kept = [item for item in raw if _is_recent_and_low(item, as_of)]
+    kept = [item for item in raw if _is_recent(item, as_of)]
     return [_to_review(f"R{number}", item) for number, item in enumerate(kept, 1)], len(raw)
 
 
-def sample_text(kept: int, total: int) -> str:
-    text = f"{kept} of {total} returned reviews in last 90 days (rating <= {MAX_RATING})"
-    if kept == 0:
-        text += "; no recent negative reviews were found"
-    return text
+def sample_text(recent: int, returned: int) -> str:
+    """The honest sample sentence: Google's limit, and how many of the returned reviews are recent.
+    How many contain negative feedback is added when it is shown (report.review_summary)."""
+    if returned == 0:
+        return "Google returned no reviews for this listing."
+    if recent == 0:
+        return f"{LIMIT_NOTE} None of the {returned} returned is from the last 90 days."
+    verb = "is" if recent == 1 else "are"
+    return f"{LIMIT_NOTE} {recent} of the {returned} returned {verb} from the last 90 days."
 
 
 def _fresh_cache(cache_file: Path, now: datetime) -> dict | None:
@@ -174,7 +184,7 @@ def _from_fixture(location: Location) -> ReviewsResult:
         reviews, total = filter_reviews(fixture["response"], fetched_at)
     except (KeyError, TypeError, ValueError, AttributeError):    # no snapshot for this location, or a broken one
         return [], UNAVAILABLE, "unavailable"
-    sample = f"{sample_text(len(reviews), total)} (demo data captured {fetched_at.date().isoformat()})"
+    sample = f"Saved snapshot from {fetched_at.date().isoformat()}. {sample_text(len(reviews), total)}"
     return reviews, sample, "demo_fixture"
 
 
@@ -195,8 +205,8 @@ def _fetch(tenant: TenantConfig, location: Location, metrics: Metrics) -> Review
     return reviews, sample_text(len(reviews), total), "live"
 
 
-def get_negative_reviews(tenant: TenantConfig, location: Location, metrics: Metrics) -> ReviewsResult:
-    """Returns (reviews, sample-size text, source). Source is live / cache / demo_fixture / unavailable.
+def get_recent_reviews(tenant: TenantConfig, location: Location, metrics: Metrics) -> ReviewsResult:
+    """Returns (recent reviews, sample sentence, source). Source is live / cache / demo_fixture / unavailable.
     Never raises: on any failure it falls back to the saved snapshot, else to no reviews."""
     try:
         return _fetch(tenant, location, metrics)

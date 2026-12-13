@@ -2,6 +2,7 @@
 
 Only consultant-approved or -edited findings appear. consultant_notes never appear.
 Review-only (customer_signal) items appear under customer context, never in the action plan.
+Only reviews accepted as negative are listed; the sample sentence says how few reviews Google returns.
 
 report_data() decides WHAT the franchisee sees; the *_line() helpers decide the wording (shared by
 both formats); build_pdf() and build_docx() only add each format's layout.
@@ -21,7 +22,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from field_audit.core.schemas import AuditRun, Finding, FinalizeResult, TenantConfig
 from field_audit.core.tenants import category_name, find_rule, get_location
-from field_audit.core.validate import split_signals
+from field_audit.core.validate import negative_reviews, split_signals
 from field_audit.reviews.google_places import SOURCE_LABELS
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
@@ -62,18 +63,29 @@ def _finding_item(finding: Finding, tenant: TenantConfig, visit_date: date) -> d
     }
 
 
+def review_summary(run: AuditRun) -> str:
+    """The sample sentence as shown in the app and the report, with how many recent reviews are negative."""
+    if run.reviews_source == "unavailable" or not run.reviews:
+        return run.review_sample
+    count = len(negative_reviews(run))
+    if count == 0:
+        return f"{run.review_sample} None of them contains negative feedback."
+    return f"{run.review_sample} {count} of them {'contains' if count == 1 else 'contain'} negative feedback."
+
+
 def _review_disclaimer(run: AuditRun) -> str:
     """When reviews could not be loaded, only the neutral sentence: technical errors never reach the franchisee."""
     if run.reviews_source == "unavailable":
-        return run.review_sample
-    return f"Based on {run.review_sample}. Customer context, not audit findings."
+        return review_summary(run)
+    return f"{review_summary(run)} Customer context, not audit findings."
 
 
 def report_data(run: AuditRun, tenant: TenantConfig) -> dict:
     """Everything the franchisee sees, in report order."""
     location = get_location(tenant, run.location_id)
     visit_date = run.created_at.date()
-    result = run.result or FinalizeResult(findings=[], observations=[], review_themes=[], gaps=[])
+    result = run.result or FinalizeResult(findings=[], observations=[], review_themes=[], gaps=[],
+                                          negative_review_ids=[])
     audit, signals = split_signals([f for f in result.findings if f.status in APPROVED])
     audit.sort(key=lambda f: (SEVERITY_RANK[f.severity], f.deadline_days or 0))
     findings = [_finding_item(f, tenant, visit_date) for f in audit]
@@ -95,7 +107,7 @@ def report_data(run: AuditRun, tenant: TenantConfig) -> dict:
             "gaps": result.gaps,
             "signals": [_finding_item(f, tenant, visit_date) for f in signals],
             "reviews": [{"id": r.id, "rating": r.rating, "date": r.publish_time.date().isoformat(),
-                         "author": r.author, "text": r.text} for r in run.reviews],
+                         "author": r.author, "text": r.text} for r in negative_reviews(run)],
         },
         "evidence": [{"id": e.id, "category": category_name(tenant, e.category_id),
                       "source": source_label(e.source), "text": e.text} for e in run.evidence],
