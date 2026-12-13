@@ -1,0 +1,25 @@
+{
+  "tenant_id": "wolf_creek",
+  "location_id": "wolf_creek_atlanta",
+  "consultant": "Demo Consultant",
+  "checklist": {
+    "course_conditions": "pass",
+    "clubhouse_cleanliness": "issue",
+    "pro_shop": "pass",
+    "food_beverage": "issue",
+    "safety": "issue",
+    "signage": "issue"
+  },
+  "notes": {
+    "course_conditions": "Greens rolling smooth on holes 1-9, no unrepaired ball marks seen",
+    "clubhouse_cleanliness": "clubhouse was clean, lobby and dining room tidy, trash emptied\nmen's restroom: floor looked a little dirty",
+    "pro_shop": "Shop organized and fully stocked; posted rates match what the register charged",
+    "food_beverage": "Snack bar at the turn closed at 11:40 am although posted hours are 8 am to 4 pm; no food available at the turn",
+    "safety": "Cart path at the hole 12 bridge has a broken edge with exposed rebar, no cone or marking, steady cart traffic",
+    "signage": "Hole 7 tee sign is faded and hard to read"
+  },
+  "photo_descriptions": {
+    "safety": "Photo: roughly 6-inch broken section along the cart path edge at the hole 12 bridge, rebar exposed, no warning cone",
+    "signage": "Photo: hole 7 tee sign, yardage numbers sun-faded and barely legible"
+  }
+}

@@ -1,0 +1,28 @@
+[project]
+name = "field-audit-agent"
+version = "0.1.0"
+description = "Field Audit Intelligence POC: evidence-backed franchise audit reports with tiered confidence"
+authors = [
+    { name = "PuruSaluja", email = "purusaluja5@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.20.0",
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+    "python-docx>=1.2.0",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "reportlab>=5.1.3",
+    "streamlit>=1.68.0",
+]
+
+# Installs the field_audit package (editable) into the project environment on `uv sync`,
+# so app.py, evals/ and any script can `import field_audit` without path tricks.
+[build-system]
+requires = ["uv_build>=0.12.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "field_audit"
+module-root = ""

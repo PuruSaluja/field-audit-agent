@@ -1,0 +1,115 @@
+tenant_id: wolf_creek
+brand_name: Wolf Creek Golf Club
+version: "1.0"
+locations:
+  - location_id: wolf_creek_atlanta
+    name: Wolf Creek Golf Club
+    address: 3000 Union Rd SW, Atlanta, GA 30331
+    place_id: null   # resolved by Text Search on first run, then saved to cache/wolf_creek/wolf_creek_atlanta/place.json
+categories:
+  - id: course_conditions
+    name: Course conditions
+    rules:
+      - rule_id: CO-01
+        standard: Greens are cut and free of unrepaired ball marks, bare patches, and debris.
+        severity:
+          low: Isolated ball marks or minor debris on a few greens
+          medium: Bare or damaged patches on several greens
+          high: Greens unplayable or closed without notice
+        deadline_days: {low: 14, medium: 7, high: 3}
+        ai_can_decide: true
+      - rule_id: CO-02
+        standard: Tee boxes, fairways, and bunkers are maintained; divots are filled, bunkers are raked, and play areas are free of standing water.
+        severity:
+          low: A few unfilled divots or unraked bunkers
+          medium: Widespread unraked bunkers, unfilled divots, or poorly drained areas
+          high: Standing water or washouts that make holes unplayable
+        deadline_days: {low: 14, medium: 7, high: 3}
+        ai_can_decide: true
+  - id: clubhouse_cleanliness
+    name: Clubhouse cleanliness
+    rules:
+      - rule_id: CC-01
+        standard: Restrooms are free of visible dirt, buildup, and spills.
+        severity:
+          low: Isolated spill or minor mess in one spot
+          medium: Visible buildup across the area
+          high: Unsanitary condition or slip hazard
+        deadline_days: {low: 14, medium: 7, high: 1}
+        ai_can_decide: true
+      - rule_id: CC-02
+        standard: Lobby, locker rooms, and dining areas are clean; floors are swept, surfaces are wiped, and trash is emptied.
+        severity:
+          low: Isolated mess in one spot
+          medium: Visible dirt, buildup, or overflowing trash across an area
+          high: Pest activity or an unsanitary condition
+        deadline_days: {low: 14, medium: 7, high: 1}
+        ai_can_decide: true
+  - id: pro_shop
+    name: Pro shop
+    rules:
+      - rule_id: PS-01
+        standard: Merchandise is organized and priced, and displays are stocked.
+        severity:
+          low: A few unpriced items or small display gaps
+          medium: Several displays disorganized or empty
+          high: Pro shop closed during posted hours
+        deadline_days: {low: 30, medium: 14, high: 3}
+        ai_can_decide: true
+      - rule_id: PS-02
+        standard: Staff greet golfers, check in tee times promptly, and charge the posted rates.
+        severity:
+          low: Occasional slow greeting or check-in
+          medium: Long check-in waits, or rates not posted
+          high: Rates charged differ from posted rates
+        deadline_days: {low: 30, medium: 14, high: 7}
+        ai_can_decide: true
+  - id: food_beverage
+    name: Food & beverage
+    rules:
+      - rule_id: FB-01
+        standard: Food is stored and handled safely; cold items are held at 41°F or below, hot items at 135°F or above, and staff use gloves or utensils.
+        severity:
+          low: Minor labeling or dating gap
+          medium: One item held at an unsafe temperature
+          high: Spoiled food or multiple temperature failures
+        deadline_days: {low: 7, medium: 3, high: 1}
+        ai_can_decide: false   # food safety always goes to the consultant
+      - rule_id: FB-02
+        standard: Food and beverage service is timely and listed menu items are available.
+        severity:
+          low: Occasional wait or a single item unavailable
+          medium: Long waits or several menu items unavailable
+          high: Food and beverage service closed during posted hours
+        deadline_days: {low: 30, medium: 14, high: 7}
+        ai_can_decide: true
+  - id: safety
+    name: Safety
+    rules:
+      - rule_id: SF-01
+        standard: Walkways, cart paths, and stairs are free of trip and slip hazards.
+        severity:
+          low: Minor wear, no immediate risk
+          medium: Hazard present but marked or low traffic
+          high: Unmarked hazard in a high-traffic area
+        deadline_days: {low: 30, medium: 7, high: 1}
+        ai_can_decide: false   # safety always goes to the consultant
+      - rule_id: SF-02
+        standard: A stocked first-aid kit and an AED are present and accessible, and fire exits are clear and marked.
+        severity:
+          low: First-aid kit missing minor supplies
+          medium: First-aid kit poorly stocked, or exit signage unlit
+          high: AED missing or a fire exit blocked
+        deadline_days: {low: 14, medium: 3, high: 1}
+        ai_can_decide: false   # safety always goes to the consultant
+  - id: signage
+    name: Signage
+    rules:
+      - rule_id: SG-01
+        standard: Directional, hole, and cart-path signs are present, legible, and accurate.
+        severity:
+          low: One faded or damaged sign
+          medium: Several missing or illegible signs
+          high: Missing signs that create a safety or navigation risk
+        deadline_days: {low: 30, medium: 14, high: 7}
+        ai_can_decide: true

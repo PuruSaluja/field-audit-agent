@@ -1,0 +1,42 @@
+"""Consultant decisions on findings: approve, reject, edit. Every change is recorded on the run (the audit trail)."""
+
+from datetime import datetime, timezone
+
+from field_audit.core.schemas import AuditRun, Severity, TenantConfig
+from field_audit.core.validate import apply_severity_edit, unanswered_evidence_ids
+
+EDITABLE_FIELDS = ("franchisee_text", "corrective_action", "severity", "deadline_days", "tier")
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _record(run: AuditRun, finding_id: str, **fields) -> dict:
+    """One audit-trail entry: which finding, what happened, who did it, and when."""
+    return {"finding_id": finding_id, **fields, "by": run.consultant, "at": now_iso()}
+
+
+def decide_finding(run: AuditRun, finding_id: str, decision: str) -> None:
+    """Approve or reject a finding."""
+    run.result.findings = [f.model_copy(update={"status": decision}) if f.id == finding_id else f
+                           for f in run.result.findings]
+    run.approvals.append(_record(run, finding_id, decision=decision))
+
+
+def edit_finding(run: AuditRun, finding_id: str, *, text: str, action: str, severity: Severity | None,
+                 tenant: TenantConfig) -> None:
+    """Apply a consultant edit. A severity change re-derives the deadline and tier from the brand rule."""
+    findings = run.result.findings
+    index = next(i for i, f in enumerate(findings) if f.id == finding_id)
+    before = findings[index]
+    after = before.model_copy(update={"franchisee_text": text.strip(), "corrective_action": action.strip()})
+    new_severity = severity or before.severity
+    if new_severity != before.severity:
+        open_ids = unanswered_evidence_ids(run.analyze_result.questions, run.answers)
+        after = apply_severity_edit(after, new_severity, tenant, open_ids)
+    after.status = "edited"
+    run.edits += [_record(run, finding_id, field=field, before=getattr(before, field), after=getattr(after, field))
+                  for field in EDITABLE_FIELDS if getattr(before, field) != getattr(after, field)]
+    findings[index] = after
+    run.approvals.append(_record(run, finding_id, decision="edited"))

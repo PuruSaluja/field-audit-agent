@@ -1,0 +1,7 @@
+# Keep secrets and local state out of the image; pass keys as environment variables at runtime.
+.env
+.venv
+.git
+logs/
+cache/
+__pycache__/
