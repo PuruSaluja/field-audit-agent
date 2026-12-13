@@ -40,7 +40,7 @@ consultant input -> evidence list (E1, E2, ...)
                  -> consultant answers the questions (answers become new evidence)
                  -> LLM call 2, finalize: findings, actions, deadlines, negative reviews, review themes, gaps
                  -> validation in code: ids, rules, severities, deadlines, tiers; <= 3 stars always counts as negative
-                 -> consultant approves / edits / rejects each finding
+                 -> consultant approves / edits / rejects each finding, and can remove observations, themes, gaps
                  -> franchisee PDF (+ DOCX) and a JSON audit log per run
 ```
 
@@ -70,7 +70,7 @@ field_audit/                all application code (an installed Python package)
     tenants.py              loads one brand's standards
     ingest.py               consultant input -> evidence list (E1, E2, ...)
     validate.py             id and rule checks, deadlines, tiers
-    review.py               approve / edit / reject, recorded in the audit trail
+    review.py               approve / edit / reject / remove, recorded in the audit trail
   reviews/
     google_places.py        Google Places client, 90-day filter (any rating), cache, demo fallback
   reporting/
