@@ -5,6 +5,7 @@ locations:
   - location_id: wolf_creek_atlanta
     name: Wolf Creek Golf Club
     address: 3000 Union Rd SW, Atlanta, GA 30331
+    timezone: America/New_York   # the visit date and deadlines in reports use the location's local time
     place_id: null   # resolved by Text Search on first run, then saved to cache/wolf_creek/wolf_creek_atlanta/place.json
 categories:
   - id: course_conditions

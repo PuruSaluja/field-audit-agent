@@ -34,6 +34,7 @@ class Location(BaseModel):
     location_id: str
     name: str
     address: str
+    timezone: str                # IANA name, e.g. "America/New_York": the visit date and deadlines use local time
     place_id: str | None = None
 
 
@@ -122,6 +123,7 @@ class AuditRun(BaseModel):
     rejections: list[dict] = Field(default_factory=list)   # findings rejected by validation, with reasons
     model: str = ""
     prompt_versions: dict[str, str] = Field(default_factory=dict)
+    standards_version: str = ""  # the brand rulebook used, e.g. "1.0+3fa2c1d0" (declared version + file hash)
     raw_outputs: list[dict] = Field(default_factory=list)  # raw LLM text per call
     metrics: list[dict] = Field(default_factory=list)
     edits: list[dict] = Field(default_factory=list)        # before/after per consultant change

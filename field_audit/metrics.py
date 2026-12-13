@@ -74,7 +74,7 @@ class Metrics:
             **{field: sum(r["usage"].get(field, 0) for r in llm) for field in TOKEN_FIELDS},
             "llm_cost_usd": round(sum(r.get("cost_usd") or 0 for r in llm), 5),
             "llm_latency_ms": sum(r["latency_ms"] for r in llm),
-            "places_requests": len(places),
+            "places_requests": sum(1 for r in places if not r.get("cache_hit")),
             "places_cache_hits": sum(1 for r in places if r.get("cache_hit")),
             "places_latency_ms": sum(r["latency_ms"] for r in places),
         }

@@ -13,9 +13,10 @@ import streamlit as st
 
 from field_audit.agent.llm import AgentError, analyze, finalize, prompt_versions
 from field_audit.core.ingest import add_answers, build_evidence
-from field_audit.core.review import decide_finding, edit_finding
+from field_audit.core.review import decide_finding, edit_finding, remove_context_item
 from field_audit.core.schemas import AnalyzeResult, AuditRun, Evidence, Finding, Location, Review, Rule, Severity, TenantConfig
-from field_audit.core.tenants import category_name, find_rule, get_location, list_tenants, load_tenant
+from field_audit.core.tenants import (category_name, find_rule, get_location, list_tenants, load_tenant,
+                                      standards_version)
 from field_audit.core.validate import negative_reviews, validate_analyze, validate_finalize
 from field_audit.metrics import Metrics
 from field_audit.reporting.audit_log import log_path, new_run_id, write_run
@@ -109,6 +110,11 @@ def decide(finding_id: str, decision: str) -> None:
     save()
 
 
+def remove_item(kind: str, text: str) -> None:
+    remove_context_item(run(), kind, text)
+    save()
+
+
 def save_edit(finding_id: str) -> None:
     edit_finding(
         run(), finding_id,
@@ -163,6 +169,7 @@ def _analyze_with_reviews(config: TenantConfig, location: Location, evidence: li
                                        on_text=_progress(stream_box))
         except AgentError as exc:
             st.session_state.error = str(exc)
+            run().raw_outputs += exc.raw_outputs
             return None
         reviews = reviews_future.result()
     stream_box.empty()
@@ -184,12 +191,13 @@ def run_analyze() -> None:
         run_id=new_run_id(), tenant_id=config.tenant_id, location_id=location.location_id,
         consultant=active()["consultant"], created_at=datetime.now(timezone.utc),
         inputs={"checklist": checklist, "notes": notes, "photo_descriptions": photos},
-        evidence=evidence, model=MODEL, prompt_versions=prompt_versions(),
+        evidence=evidence, model=MODEL, prompt_versions=prompt_versions(), standards_version=standards_version(config),
     )
 
     with st.status("Analyzing your notes...", expanded=True) as status:
         outcome = _analyze_with_reviews(config, location, evidence, metrics)
         if outcome is None:
+            save()     # the failed attempt, its error and its metrics go to the audit log
             status.update(label="Analysis failed", state="error")
             return
         raw, raw_outputs, (r.reviews, r.review_sample, r.reviews_source) = outcome
@@ -218,6 +226,8 @@ def run_finalize() -> None:
             raw, raw_outputs = finalize(config, r.evidence, r.reviews, r.review_sample, st.session_state.metrics)
         except AgentError as exc:
             st.session_state.error = str(exc)
+            r.raw_outputs += exc.raw_outputs
+            save()
             return
     r.raw_outputs += raw_outputs
     r.result, rejections = validate_finalize(raw, tenant=config, evidence=r.evidence, reviews=r.reviews,
@@ -295,7 +305,8 @@ def _render_badges(f: Finding) -> None:
     label, color = SEVERITY_BADGE[f.severity]
     with st.container(horizontal=True):
         st.badge(f"{label} severity", color=color)
-        st.badge(f"Due in {days_label(f.deadline_days)}", color="gray", icon=":material/event:")
+        if f.tier != "customer_signal":      # customer signals are checks, not corrective actions with a deadline
+            st.badge(f"Due in {days_label(f.deadline_days)}", color="gray", icon=":material/event:")
         if f.status != "pending":
             st.badge(f.status.capitalize(), color="red" if f.status == "rejected" else "green")
 
@@ -347,16 +358,26 @@ def render_finding(f: Finding, config: TenantConfig, evidence: dict[str, Evidenc
         _render_decision_buttons(f)
 
 
+def _removable(kind: str, index: int, label: str, text: str) -> None:
+    """One report item the consultant can remove before export (observation, review theme or gap)."""
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown(label)
+        st.button("Remove", type="tertiary", icon=":material/close:", key=f"remove_{kind}_{index}",
+                  on_click=remove_item, args=(kind, text))
+
+
 def _render_reviews_panel(r: AuditRun) -> None:
     with st.container(border=True):
         st.subheader("Customer reviews", anchor=False)
         st.caption(f"{SOURCE_LABELS[r.reviews_source]} · {review_summary(r)}")
         if r.reviews_source == "demo_fixture":
             st.warning("Demo data: these reviews were not fetched live.", icon=":material/info:")
-        for theme in r.result.review_themes:
-            st.markdown(f"- Theme: {theme}")
-        for gap in r.result.gaps:
-            st.markdown(f"- Gap: {gap}")
+        if r.result.review_themes or r.result.gaps:
+            st.caption("Themes and gaps appear in the report under customer context. Remove any you disagree with.")
+        for i, theme in enumerate(r.result.review_themes):
+            _removable("review_themes", i, f"Theme: {theme}", theme)
+        for i, gap in enumerate(r.result.gaps):
+            _removable("gaps", i, f"Gap: {gap}", gap)
         for rv in negative_reviews(r):
             st.markdown(f"- **{rv.id}** {rv.rating}/5 · {rv.publish_time.date()} · {rv.author}: {rv.text}")
 
@@ -393,8 +414,10 @@ def view_review() -> None:
             render_finding(f, config, evidence, reviews)
 
     st.subheader("Observations", anchor=False)
-    for o in r.result.observations:
-        st.markdown(f"- {o.text} ({', '.join(o.evidence_ids)})")
+    if r.result.observations:
+        st.caption("Shown to the franchisee as “no action needed”. Remove any that shouldn't be in the report.")
+    for i, o in enumerate(r.result.observations):
+        _removable("observations", i, f"{o.text} ({', '.join(o.evidence_ids)})", o.text)
     if not r.result.observations:
         st.caption("None recorded.")
 
@@ -433,7 +456,7 @@ def view_export() -> None:
     with st.expander("Run metrics and audit log"):
         st.text(st.session_state.metrics.format_summary())
         st.caption(f"Audit log: {log_path(r).relative_to(ROOT).as_posix()} · model {r.model} · "
-                   f"prompts {r.prompt_versions}")
+                   f"prompts {r.prompt_versions} · brand standards {r.standards_version}")
     st.button("Back to review", width="stretch", on_click=go, args=("review",), key="back_review")
     st.button("Start a new audit", width="stretch", on_click=reset, key="new_audit", icon=":material/restart_alt:")
 

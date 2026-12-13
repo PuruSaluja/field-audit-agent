@@ -349,6 +349,8 @@ def main() -> None:
     cases = json.loads(CASES_FILE.read_text(encoding="utf-8"))
     if args.case:
         cases = [c for c in cases if c["id"] == args.case]
+        if not cases:
+            raise SystemExit(f"Unknown case {args.case!r}. Case ids are in {CASES_FILE.name}.")
     jobs = [c for c in cases for _ in range(args.runs)]
     print(f"Running {len(cases)} case(s) x {args.runs} run(s) = {len(jobs)} job(s)...\n")
 

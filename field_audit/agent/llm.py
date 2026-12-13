@@ -28,7 +28,11 @@ OnText = Callable[[str], None]
 
 
 class AgentError(RuntimeError):
-    pass
+    """A call that produced no usable result. `raw_outputs` keeps every attempt's raw text for the audit log."""
+
+    def __init__(self, message: str, raw_outputs: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.raw_outputs = raw_outputs or []
 
 
 @functools.cache
@@ -101,11 +105,12 @@ def _stream_once(name: str, system: list[dict], content: str, schema: dict, metr
     return message
 
 
-def _raise_on_bad_stop(name: str, message) -> None:
+def _raise_on_bad_stop(name: str, message, raw_outputs: list[dict]) -> None:
     if message.stop_reason == "refusal":
-        raise AgentError(f"{name}: the model declined this request ({getattr(message, 'stop_details', None)})")
+        raise AgentError(f"{name}: the model declined this request ({getattr(message, 'stop_details', None)})",
+                         raw_outputs)
     if message.stop_reason == "max_tokens":
-        raise AgentError(f"{name}: output hit max_tokens ({MAX_TOKENS}) before finishing")
+        raise AgentError(f"{name}: output hit max_tokens ({MAX_TOKENS}) before finishing", raw_outputs)
 
 
 def _call[ResultT: BaseModel](
@@ -127,21 +132,25 @@ def _call[ResultT: BaseModel](
     content = user_content
 
     for attempt in (1, 2):
-        message = _stream_once(name, system, content, schema, metrics, attempt, on_text or _ignore_text)
+        try:
+            message = _stream_once(name, system, content, schema, metrics, attempt, on_text or _ignore_text)
+        except anthropic.APIError as exc:    # network, timeout or API error, after the SDK's own retries
+            raise AgentError(f"{name}: could not reach the AI service ({type(exc).__name__}). Your notes are kept; "
+                             "please try again.", raw_outputs) from exc
         text = "".join(block.text for block in message.content if block.type == "text")
         raw_outputs.append({"call": name, "attempt": attempt, "model": message.model,
                             "stop_reason": message.stop_reason, "text": text})
-        _raise_on_bad_stop(name, message)
+        _raise_on_bad_stop(name, message, raw_outputs)
         try:
             return output_model.model_validate_json(text), raw_outputs
         except ValidationError as exc:
             if attempt == 2:
-                raise AgentError(f"{name}: output failed validation twice: {exc}") from exc
+                raise AgentError(f"{name}: output failed validation twice: {exc}", raw_outputs) from exc
             content = (
                 f"{user_content}\n\nYour previous reply failed schema validation:\n{exc}\n"
                 "Return a reply that matches the schema exactly."
             )
-    raise AgentError(f"{name}: no result")   # unreachable
+    raise AgentError(f"{name}: no result", raw_outputs)   # unreachable
 
 
 def analyze(

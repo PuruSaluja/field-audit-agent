@@ -4,4 +4,5 @@
 .git
 logs/
 cache/
+fixtures/cached_reviews.json
 __pycache__/

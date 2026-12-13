@@ -26,6 +26,21 @@ def decide_finding(run: AuditRun, finding_id: str, decision: str) -> None:
     run.approvals.append(_record(run, finding_id, decision=decision))
 
 
+def _item_text(item) -> str:
+    return item if isinstance(item, str) else item.text   # themes and gaps are strings; observations carry .text
+
+
+def remove_context_item(run: AuditRun, kind: str, text: str) -> None:
+    """Remove an observation, review theme or gap from the report; the removed text stays in the audit trail.
+    Matched by text, not position, so a repeated tap removes nothing more."""
+    items = getattr(run.result, kind)
+    kept = [item for item in items if _item_text(item) != text]
+    if len(kept) == len(items):
+        return
+    setattr(run.result, kind, kept)
+    run.approvals.append({"item": kind, "decision": "removed", "text": text, "by": run.consultant, "at": now_iso()})
+
+
 def edit_finding(run: AuditRun, finding_id: str, *, text: str, action: str, severity: Severity | None,
                  tenant: TenantConfig) -> None:
     """Apply a consultant edit. A severity change re-derives the deadline and tier from the brand rule."""

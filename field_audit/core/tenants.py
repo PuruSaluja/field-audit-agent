@@ -1,5 +1,6 @@
 """Loads ONE tenant's (brand's) standards at a time. Nothing here reads another tenant's files."""
 
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -32,6 +33,13 @@ def load_tenant(tenant_id: str) -> TenantConfig:
 def standards_text(tenant_id: str) -> str:
     """The raw YAML, sent to the model verbatim so the prompt prefix stays byte-identical (prompt caching)."""
     return _standards_path(tenant_id).read_text(encoding="utf-8")
+
+
+def standards_version(config: TenantConfig) -> str:
+    """The brand's declared version plus a hash of the exact file, e.g. "1.0+3fa2c1d0", recorded on every audit so a
+    report can always be traced to the rules (and deadlines) that applied."""
+    digest = hashlib.sha256(standards_text(config.tenant_id).encode("utf-8")).hexdigest()[:8]
+    return f"{config.version}+{digest}"
 
 
 def find_rule(config: TenantConfig, rule_id: str) -> tuple[Category, Rule] | None:
