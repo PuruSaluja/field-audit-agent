@@ -33,7 +33,7 @@ The consultant is the user in the moment, on a phone during the visit: they capt
 | Wolf Creek, author's demo run (2 findings rejected) | 4 | 5 | 5 |
 
 ## 5. How AI tools were used
-Claude Code wrote the code, prompts, and eval and ran the tests; each step is logged in docs/DEV_LOG.md in the repo above. Human judgment set the rules and tier policy, chose not to invent reviews for a real business, and reviewed every eval failure. It also caught the plan's forced tool use (rejected by this model) and a Dockerfile that would have shipped the API keys.
+Claude Code wrote the code, prompts, and eval, ran the tests, and caught the plan's forced tool use (rejected by this model) and a Dockerfile that would have shipped the API keys. Human judgment set the rules and tier policy, chose not to invent reviews for a real business, and reviewed every eval failure; docs/DEV_LOG.md lists these decisions.
 
 ## 6. Next steps before a real location
 In priority order:
