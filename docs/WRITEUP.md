@@ -39,7 +39,7 @@ Claude Code wrote the code, prompts, and eval, ran the tests, and caught the pla
 
 ## 6. Next steps before a real location (in priority order)
 1. **Before going live (trust first):** per-brand evals in CI, login and saved audits, a franchisee dispute flow, injection hardening and monitoring.
-2. **Scale:** first 1 → N locations of one brand, where shared standards make prompt caching pay off more per visit; then other brands with different standards, isolated by row-level security or a database per brand.
+2. **Scale:** first 1 → N locations of one brand, where shared standards make prompt caching pay off more per visit; then other brands with different standards, isolated by row-level security or a database per brand, with no cross-brand data sharing.
 3. **Hybrid interaction and images:** a chat mode beside the checklist for free-form notes and "why this severity?" questions; real photos via vision, always confirmed by the consultant.
 4. **Model routing:** Haiku 5.5 for simple first passes, only where evals hold.
-5. **More customer signal:** Business Profile API (full history, brand-managed listings), then Yelp and Reddit; context only.
+5. **More customer signal:** Business Profile API (full history, brand-managed listings), then Yelp and Reddit, within their terms; context only.
