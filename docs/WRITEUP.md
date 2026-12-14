@@ -24,7 +24,7 @@ The consultant is the user in the moment, on a phone during the visit: they capt
 - **Eval:** **12/12 cases passed, 100% consistent** across 3 runs each: every category plus vague, clean, fabrication, safety, review-only, review-supports, complaint-in-a-4★-review, and injection cases, checking outcome, severity, tier, tone, honesty, and brand isolation.
 - **Cost and latency (measured):** about 2 s / $0.004 per analyze call and 3 s / $0.006 per finalize call on eval inputs, with ~4.4k prompt tokens cached; a full Wolf Creek visit costs ~$0.04 warm and ~22 s of model time.
 - **The review limit, in practice:** of 5 reviews returned (all 4–5★), 4 were recent; the AI flagged the two 4★ ones that complain (no food or cold beer at the turn, warm drinks) and linked them to the snack-bar finding. A star-only filter missed both.
-- **Manual tone check (1–5):** each report was read in full and scored with AI assistance; tone was blame-free, and both weak spots traced to the input.
+- **Manual tone check (1–5):** each report was read in full and scored; tone was blame-free, and both weak spots traced to the input.
 
 | Report | Clarity | Respect | Usefulness |
 |---|---|---|---|
