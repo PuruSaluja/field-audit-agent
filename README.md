@@ -79,7 +79,7 @@ field_audit/                all application code (an installed Python package)
 config/tenants/             brand standards: one standards.yaml per brand
 fixtures/                   sample Wolf Creek notes (the saved Google reviews snapshot is kept local only)
 evals/                      cases.json and eval.py
-docs/                       WRITEUP.md (2-page write-up) and DEV_LOG.md (where human judgment was needed)
+docs/                       WRITEUP.md (2-page write-up) and DEV_LOG.md (how AI tools were used, and the human decisions)
 logs/, cache/               created at run time (gitignored)
 ```
 
