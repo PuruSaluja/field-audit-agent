@@ -30,7 +30,7 @@
 - **Measured end to end with real calls:** ~2 s / $0.004 for call 1 and ~3 s / $0.006 for call 2 on eval inputs, with ~4.4k tokens cached; a full Wolf Creek visit is ~$0.04 and ~18–22 s of model time.
 - **Eval: 12/12 passed, 100% consistent** in 3 runs, across all categories and risky cases (vague, fabrication, safety, review-only, injection), for outcome, severity, tone, honesty, and brand isolation.
 - **Real reviews:** 5 returned (all 4–5★), 4 from the last 90 days. The AI flagged the two 4★ ones with complaints (no food or cold beer at the turn, warm drinks): one supports the snack-bar finding, the rest became topics to check. A ≤ 3★ filter would have found none.
-- **Tone check:** three full reports were read and scored 1–5 for clarity, respect, and usefulness: respect 5 on all three; the two 4s traced to the input.
+- **Tone check:** I read three full reports and scored them 1–5 for clarity, respect, and usefulness: respect 5 on all three; the two 4s traced to the input.
 
 ## 5. How I used AI tools
 Claude Code wrote nearly all the code, prompts, and eval from my written plan, in small steps I verified by running them. Review passes covered reuse, simplicity, efficiency, and root causes; a before-and-after snapshot proved a large refactor changed nothing. It caught two plan flaws: forced tool use, which this model rejects (so I used schema-based output), and a Dockerfile that would have shipped the API keys. I made the judgment calls (rules, tier policy, no invented reviews) and reviewed every eval failure before anything changed. Details: docs/DEV_LOG.md.
