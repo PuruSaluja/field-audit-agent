@@ -3,43 +3,41 @@
 - **Live app:** https://field-audit-agent-besk64ztjga9fcf3nwijff.streamlit.app/
 - **Source code (including prompts):** https://github.com/PuruSaluja/field-audit-agent
 
-## 1. Problem and approach
-Consultants read vague standards differently, write-ups are slow, franchisees get unclear action plans, and public feedback is ignored. This POC turns rough on-site notes into a standardized report where each finding ties to evidence and a brand rule, with severity, action, and deadline; Google reviews add context only. Design rule: **no finding reaches the franchisee without evidence and a consultant's approval.**
+**Summary.** A phone-first assistant that turns a consultant's checklist answers, notes, and photo descriptions into a standardized report: every finding cites evidence and a brand rule, with severity, action, and deadline, and Google reviews add context, never proof. It passes a 12-case eval consistently and costs about 4 cents a visit. Design rule: **no finding reaches the franchisee without evidence and a consultant's approval.**
 
-## 2. Interaction model: same evidence, two audiences, tiered confidence
-The consultant is the user in the moment, on a phone during the visit: they capture checklist answers, notes, and photo descriptions, and the agent asks a short clarifying question about anything vague while they can still look again. Findings arrive grouped by tier (**needs judgment**, **confirmed**, **customer signal**), and each must be approved, edited, or rejected before export; observations and review themes can be removed. The franchisee sees only the approved report, with an evidence appendix.
+## 1. Approach
+**Architecture: a fixed two-step workflow, not an open-ended agent.** Notes become numbered evidence (E1, E2, …) → AI call 1 drafts findings, observations, and questions → the consultant answers → AI call 2 writes findings, actions, and review themes → code checks IDs, rules, severities, deadlines, and tiers → the consultant approves, edits, or rejects → PDF and audit log. The model reads and writes; anything that must be predictable is plain code. The rulebook fits in the prompt (no retrieval).
 
-**Why this model:** a pure chat is slow on site and lets each consultant phrase things differently, which undermines standardization; a pure form can't handle vague notes. So the form keeps input standardized, the AI asks only when a note is too vague to judge, and the tiered review puts human attention where the risk is highest.
+**Interaction model: same evidence, two audiences, tiered confidence.** The consultant works on a phone during the visit; the franchisee sees only the approved report, with an evidence appendix. Findings are grouped as *needs judgment*, *confirmed*, or *customer signal*; observations and review themes can be removed. **Why:** chat is slow on site and lets each consultant phrase things differently; a plain form can't handle vague notes. So the form standardizes input, and the AI asks only when a note is too vague.
 
-## 3. Key questions
-1. **Primary user:** the consultant, on site; the franchisee reads the approved output.
-2. **AI decides vs. flags:** code sets the tier, not the model. A finding is *confirmed* only with consultant evidence, a rule marked `ai_can_decide`, severity below high, and no unanswered question on that evidence. Safety, food safety, high severity, still-vague notes, and review-only items are flagged.
-3. **No unsupported violations:** every finding must cite E# evidence and a rule from this brand's file; code rejects fake IDs, foreign rules, and findings backed only by a checklist "issue". Code checks that evidence exists, not that it supports the claim; the consultant does that. Positive notes become observations.
-4. **Thin input:** "floor looked a little dirty" gets one question framed by the rule's levels ("spill or buildup? one spot or the whole floor?"). The answer becomes new evidence; if left unanswered, the finding is capped at *needs judgment*.
-5. **Scale across brands:** each brand is one versioned YAML of rules with one shared prompt set; only the audited tenant is loaded, data is split by tenant and location, and foreign rule IDs are rejected. A new brand is a new YAML file, not new prompts.
-6. **Weight of reviews:** low. Google returns at most 5 reviews, chosen by relevance, not date. Code keeps the last 90 days; the AI flags complaints at any rating, and ≤ 3★ always counts as negative. Reviews can support a finding or suggest a gap, but never create a finding, raise severity, or change a tier; the report states the returned, recent, and negative counts under "Customer context, not audit findings."
-7. **Cost and latency:** Claude Sonnet 5.5 for both calls. Call 1 runs at low effort and streams while the consultant waits; call 2 at medium effort. Static rules and standards are prompt-cached. Sonnet costs half as much per token as Opus 5.5; other models not benchmarked.
-8. **Audit trail:** each run writes a JSON log (inputs, evidence, reviews, model, prompt and brand-standards versions, raw outputs, rejections, edits, approvals, metrics); the PDF carries an audit reference and the standards version for disputes. Hosted logs are temporary (see next steps).
+**Failure handling.** If Google fails, the audit continues and says so; if the AI is unreachable, notes are kept and a retry is safe; double taps never duplicate records; failures are logged.
+
+## 2. Key questions
+1. **Primary user: the consultant, on site.** The franchisee reads only the approved output.
+2. **AI decides vs. flags: code sets the tier, not the model.** *Confirmed* needs consultant evidence, a rule the brand marks AI-decidable, severity below high, and no open question. Safety, food safety, high severity, vague notes, and review-only items go to a person; every finding needs approval.
+3. **Unsupported violations: rejected in code.** Findings must cite evidence IDs and a rule from this brand; code rejects unknown IDs, other brands' rules, and findings backed only by a ticked "issue" box. Code checks that evidence exists, not that it supports the claim; the consultant does that. Positive notes become observations.
+4. **Thin input: ask, don't guess.** "Floor looked a little dirty" gets one question built from the rule's levels ("a spill or buildup? one spot or the whole floor?"). The answer becomes evidence; if unanswered, the finding stays *needs judgment*.
+5. **Many brands: rules are data.** Each brand is one versioned YAML rulebook; prompts are shared. Only the audited brand is loaded, data is split by brand and location, and other brands' rule IDs are rejected. A new brand is a new file, not new prompts.
+6. **Weight of reviews: low, and stated.** Google returns at most 5 reviews, chosen by relevance, not date. Code keeps the last 90 days; the AI flags complaints at any rating; ≤ 3★ always counts. Reviews can support a finding or suggest a topic to check, never create one, raise severity, or change a tier. Reports show the returned, recent, and negative counts as "customer context, not audit findings."
+7. **Cost and latency: one mid-size model, used sparingly.** Claude Sonnet 5.5 for both calls (half Opus 5.5's per-token price; others not benchmarked): call 1 at low effort, streamed while the consultant waits; call 2 at medium. Rules and rulebook are cached: ~$40 per 1,000 visits.
+8. **Audit trail: one log per visit** (inputs, evidence, reviews, model, prompt and rulebook versions, raw AI output, rejections, edits, approvals, cost); the PDF shows an audit reference and rulebook version for disputes. Hosted logs are temporary (next step 1).
+
+## 3. Assumptions and trade-offs
+- **Assumed:** consultants audit on a phone; standards fit rules with low/medium/high levels; brands, not the AI, set deadlines; consultants own every finding; text stands in for photos.
+- **Traded:** consistency over flexibility (form, not chat); testability over autonomy (two calls, not an agent); free eval checks over an AI judge; a 24-hour review cache despite Google's terms.
 
 ## 4. Results
-- **End to end:** live Places API, both LLM calls, clarify loop, approve/edit/reject, PDF/DOCX, and audit log, tested with real calls.
-- **Eval:** **12/12 cases passed, 100% consistent** across 3 runs each: covering every category and the tricky situations, checking outcome, severity, tier, tone, and brand isolation.
-- **Cost and latency (measured):** about 2 s / $0.004 per analyze call and 3 s / $0.006 per finalize call on eval inputs, with ~4.4k prompt tokens cached; a full Wolf Creek visit costs ~$0.04 warm and ~18–22 s of model time.
-- **The review limit, in practice:** of 5 reviews returned (all 4–5★), 4 were recent; the AI flagged the two 4★ ones that complain (no food or cold beer at the turn, warm drinks); one supports the snack-bar finding, the rest became topics to check. Stars alone missed both.
-- **Manual tone check (1–5):** each report was read in full and scored; tone was blame-free, and both weak spots traced to the input.
+- **Measured end to end with real calls:** ~2 s / $0.004 for call 1 and ~3 s / $0.006 for call 2 on eval inputs, with ~4.4k tokens cached; a full Wolf Creek visit is ~$0.04 and ~18–22 s of model time.
+- **Eval: 12/12 passed, 100% consistent** in 3 runs, across all categories and risky cases (vague, fabrication, safety, review-only, injection), for outcome, severity, tone, honesty, and brand isolation.
+- **Real reviews:** 5 returned (all 4–5★), 4 from the last 90 days. The AI flagged the two 4★ ones with complaints (no food or cold beer at the turn, warm drinks): one supports the snack-bar finding, the rest became topics to check. A ≤ 3★ filter would have found none.
+- **Tone check:** three full reports were read and scored 1–5 for clarity, respect, and usefulness: respect 5 on all three; the two 4s traced to the input.
 
-| Report | Clarity | Respect | Usefulness |
-|---|---|---|---|
-| Wolf Creek, question answered | 5 | 5 | 5 |
-| Wolf Creek, question unanswered | 4 | 5 | 4 |
-| Wolf Creek, author's demo run (2 findings rejected) | 4 | 5 | 5 |
-
-## 5. How AI tools were used
-Claude Code wrote the code, prompts, and eval, ran the tests, and caught the plan's forced tool use (rejected by this model) and a Dockerfile that would have shipped the API keys. Human judgment set the rules and tier policy, chose not to invent reviews for a real business, and reviewed every eval failure; docs/DEV_LOG.md has the details.
+## 5. How I used AI tools
+Claude Code wrote nearly all the code, prompts, and eval from my written plan, in small steps I verified by running them. Review passes covered reuse, simplicity, efficiency, and root causes; a before-and-after snapshot proved a large refactor changed nothing. It caught two plan flaws: forced tool use, which this model rejects (so I used schema-based output), and a Dockerfile that would have shipped the API keys. I made the judgment calls (rules, tier policy, no invented reviews) and reviewed every eval failure before anything changed. Details: docs/DEV_LOG.md.
 
 ## 6. Next steps before a real location (in priority order)
-1. **Before going live (trust first):** per-brand evals in CI, login and saved audits, a franchisee dispute flow, injection hardening and monitoring.
-2. **Scale:** first 1 → N locations of one brand, where shared standards make prompt caching pay off more per visit; then other brands with different standards, isolated by row-level security or a database per brand, with no cross-brand data sharing.
-3. **Hybrid interaction and images:** a chat mode beside the checklist for free-form notes and "why this severity?" questions; real photos via vision, always confirmed by the consultant.
-4. **Model routing:** Haiku 5.5 for simple first passes, only where evals hold.
-5. **More customer signal:** Business Profile API (full history, brand-managed listings), then Yelp and Reddit, within their terms; context only.
+1. **Trust:** per-brand CI evals, login and saved audits, disputes, injection defense, monitoring.
+2. **Pilot, measured against today:** time per audit, consultant edit and reject rates, disputes.
+3. **Scale:** one brand's locations first (a shared rulebook keeps the cache warm), then other brands, isolated by row-level security or a database per brand, with no cross-brand data sharing.
+4. **Chat and photos:** chat beside the form; photos via vision, always confirmed by the consultant.
+5. **Cheaper routing, more signal:** Haiku 5.5 for first passes where evals hold; Business Profile API for full review history, then Yelp and Reddit within their terms.
